@@ -27,18 +27,34 @@ const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$|\.(localhost|test)$/i;
 export const allowedHost = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && Object.hasOwn(HOSTS, x.hostname.toLowerCase()); } catch { return false; } };
 export const isLocalUrl = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) && LOCAL.test(x.hostname); } catch { return false; } };
 
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const hostOf = (u) => { try { return new URL(u).hostname; } catch { return String(u); } };
+
 async function follow(url, init, ok) {
   let u = String(url);
   for (let hop = 0; hop <= 5; hop++) {
-    if (!ok(u)) throw new Error(`net: ${new URL(u).hostname} is not a host the skill fetches from (lib/net.mjs HOSTS)`);
+    let parsed;
+    try { parsed = new URL(u); } catch { throw new Error(`net: ${u} is not a valid URL`); }
+    if (!ok(parsed.href)) throw new Error(`net: ${parsed.hostname} is not a host the skill fetches from (lib/net.mjs HOSTS)`);
+    u = parsed.href;
     const r = await fetch(u, { ...init, redirect: 'manual' });
-    if (r.status >= 300 && r.status < 400 && r.headers.get('location')) {
-      u = new URL(r.headers.get('location'), u).href;
+    const loc = r.headers.get('location');
+    if (REDIRECT_STATUSES.has(r.status) && loc) {
+      let next;
+      try { next = new URL(loc, u).href; } catch {
+        try { await r.body?.cancel(); } catch { /* drained */ }
+        throw new Error(`net: invalid redirect location from ${parsed.hostname}: ${loc}`);
+      }
+      u = next;
       try { await r.body?.cancel(); } catch { /* drained */ }
-      if (init.method && init.method !== 'GET' && init.method !== 'HEAD') init = { ...init, method: 'GET', body: undefined };
+      const method = (init.method || 'GET').toUpperCase();
+      if ((r.status === 303 && method !== 'GET' && method !== 'HEAD')
+        || ((r.status === 301 || r.status === 302) && method === 'POST')) {
+        init = { ...init, method: 'GET', body: undefined };
+      }
       continue;
     }
-    return r;
+    return { response: r, finalUrl: u };
   }
   throw new Error('net: too many redirects from ' + url);
 }
@@ -50,7 +66,7 @@ const NULL_BODY = new Set([101, 204, 205, 304]);
 // the response with its body cut off at max bytes: a content-length over it is refused at once, a body that grows past
 // it errors as it is read (text(), json(), arrayBuffer() reject with the "net:" message)
 function capped(r, max, url) {
-  const host = new URL(url).hostname;
+  const host = hostOf(url);
   const over = (n) => new Error(`net: ${host} sent ${n} bytes or more, over the ${max}-byte cap (init.maxBytes sets another)`);
   const len = Number(r.headers.get('content-length'));
   if (len > max) { try { r.body?.cancel(); } catch { /* drained */ } throw over(len); }
@@ -64,13 +80,13 @@ function capped(r, max, url) {
 export async function request(url, init = {}) {
   const { timeoutMs = TIMEOUT_MS, maxBytes = MAX_BYTES, ...rest } = init;
   const signal = rest.signal || AbortSignal.timeout(timeoutMs);
-  let r;
-  try { r = await follow(url, { ...rest, signal, headers: { 'User-Agent': UA, ...(rest.headers || {}) } }, allowedHost); }
-  catch (e) { if (!rest.signal && e && e.name === 'TimeoutError') throw new Error(`net: ${new URL(url).hostname} did not answer within ${Math.round(timeoutMs / 1000)} s (init.timeoutMs sets another)`); throw e; }
-  return capped(r, maxBytes, url);
+  let result;
+  try { result = await follow(url, { ...rest, signal, headers: { 'User-Agent': UA, ...(rest.headers || {}) } }, allowedHost); }
+  catch (e) { if (!rest.signal && e && e.name === 'TimeoutError') throw new Error(`net: ${hostOf(url)} did not answer within ${Math.round(timeoutMs / 1000)} s (init.timeoutMs sets another)`); throw e; }
+  return capped(result.response, maxBytes, result.finalUrl);
 }
 // the page under test: the same origin as the page (origin), or a local one
-export function getPage(url, origin, init = {}) {
+export async function getPage(url, origin, init = {}) {
   const same = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) && (x.origin === origin || LOCAL.test(x.hostname)); } catch { return false; } };
-  return follow(url, init, same);
+  return (await follow(url, init, same)).response;
 }
