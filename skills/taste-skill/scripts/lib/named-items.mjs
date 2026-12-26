@@ -16,6 +16,9 @@ const GENERIC = new Set(['room', 'rooms', 'suite', 'hall', 'house', 'home', 'bui
 const OF_PLACES = /\b(?:buildings?|projects?|rooms?|suites?|cabins?|cottages?|houses?|homes?|apartments?|flats?|venues?|halls?|spaces?|works?|commissions?|schools?|libraries|shops?|stores?|caf[eé]s?|restaurants?|bars?|branches|locations?|sites?|gardens?|places?|properties|offices?)\b/i;
 const TURN = /\s+(?:turned(?:\s+into)?|converted\s+(?:in)?to|now|into|become|becomes|became|as)\s+/i;
 
+const normText = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}' -]+/gu, ' ').replace(/\s+/g, ' ').trim();
+const LIST_RE = /:\s*((?:\b(?:St|Mt|Ft|Dr|Mr|Mrs|Ms|Pt|Ste|No)\.(?=\s)|[^.:;()])+?)(?=[.;]|$)/gi;
+
 function itemOf(s) {
   const t = s.replace(ART, '').trim();
   const [what, place] = t.split(/\s+(?:in|at|near|by)\s+(?:the\s+)?/i);
@@ -26,13 +29,16 @@ function itemOf(s) {
     keys.add(w.slice(-2).join(' ').toLowerCase());
     if (w.length === 1 || !GENERIC.has(w[w.length - 1].toLowerCase())) keys.add(w[w.length - 1].toLowerCase());
   }
-  if (place) keys.add(place.replace(/[.,;]+$/, '').trim().toLowerCase());
+  if (place) {
+    const p = normText(place);
+    if (p) keys.add(p);
+  }
   return { name: s.trim(), keys: [...keys].filter((k) => k.length >= 3) };
 }
 
 export function namedItems(brief) {
   const text = String(brief || '');
-  for (const m of text.matchAll(/:\s*([^.:;()]+?)(?=[.;]|$)/g)) {
+  for (const m of text.matchAll(LIST_RE)) {
     const before = text.slice(0, m.index).split(/[.!?]\s/).pop();
     if (!OF_PLACES.test(before)) continue;
     const items = m[1].split(/\s*,\s*(?:and\s+)?|\s+and\s+(?=(?:a|an|the|our)\s)/i).map((x) => x.trim()).filter(Boolean);
