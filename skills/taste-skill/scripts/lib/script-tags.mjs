@@ -3,9 +3,27 @@
 // comment of the page, and the gate's script-twice FAILed them on it). gate.mjs reads script-twice and script-module
 // from it.
 //   scriptTags(html) -> [{ src, mod, key }]   src as written, mod: type="module", key: the path without ./, ? and #;
-//                                             local files only (no http:, https: or // address)
+//                                             local files only (no http:, https:, data:, blob: or // address)
+const ATTR_RE = /(?:^|[\t\n\f\r /])([^\s=/>]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+
+function readAttrs(raw) {
+  const attrs = Object.create(null);
+  for (const m of raw.matchAll(ATTR_RE)) {
+    const name = m[1].toLowerCase();
+    if (!(name in attrs)) attrs[name] = m[2] ?? m[3] ?? m[4] ?? '';
+  }
+  return attrs;
+}
+
 export function scriptTags(html) {
   const live = String(html || '').replace(/<!--[\s\S]*?-->/g, '');
-  return [...live.matchAll(/<script\b([^>]*)>/gi)].map((m) => ({ src: (m[1].match(/\bsrc\s*=\s*["']([^"']+)["']/i) || [])[1], mod: /\btype\s*=\s*["']?module/i.test(m[1]) }))
-    .filter((t) => t.src && !/^(https?:)?\/\//i.test(t.src)).map((t) => ({ ...t, key: t.src.replace(/^\.\//, '').split(/[?#]/)[0] }));
+  const out = [];
+  for (const m of live.matchAll(/<script(?=[\t\n\f\r />])((?:"[^"]*"|'[^']*'|[^'">])*)>/gi)) {
+    const attrs = readAttrs(m[1]);
+    const src = (attrs.src || '').trim();
+    if (!src || /^(https?:|data:|blob:|\/\/)/i.test(src)) continue;
+    const mod = (attrs.type || '').trim().toLowerCase() === 'module';
+    out.push({ src, mod, key: src.replace(/^\.\//, '').split(/[?#]/)[0] });
+  }
+  return out;
 }
