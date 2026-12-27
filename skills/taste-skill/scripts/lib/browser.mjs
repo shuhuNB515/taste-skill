@@ -24,7 +24,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startBrowser, killTree } from './proc.mjs';
-import { ensureDir } from './files.mjs';
+import { ensureDir, LinkError } from './files.mjs';
 
 // Chrome, Edge or Chromium: CHROME_PATH (or CHROME), else the usual install places
 export function findBrowser() {
@@ -74,11 +74,19 @@ export function startChrome(options = {}) {
   const exe = options.exe || findBrowser();
   if (!exe) throw new Error('no Chrome, Edge or Chromium found (set CHROME_PATH)');
   const extra = (options.args || []).map(String);
-  if (extra.some((a) => /^--(remote-debugging-(port|address)|user-data-dir|remote-allow-origins)\b/.test(a))) throw new Error('browser: a debugging port or another profile is not allowed');
+  if (extra.some((a) => /^--?(remote-debugging-(port|address)|user-data-dir|remote-allow-origins)\b/i.test(a))) throw new Error('browser: a debugging port or another profile is not allowed');
   const base = path.resolve(options.base || (process.env.TASTE_SKILL_TMP ? path.join(process.env.TASTE_SKILL_TMP, 'chrome') : os.tmpdir()));
   ensureDir(base);
-  const profile = path.join(base, options.runName || `run-${process.pid}-${++runs}-${Date.now().toString(36)}`);
-  if (fs.existsSync(profile)) removeDir(profile);
+  const runName = options.runName === undefined ? `run-${process.pid}-${++runs}-${Date.now().toString(36)}` : String(options.runName);
+  if (!runName || runName === '.' || runName === '..' || /[\\/\0]/.test(runName)) throw new Error(`browser: invalid profile name: ${runName}`);
+  const profile = path.join(base, runName);
+  if (path.dirname(profile) !== base) throw new Error(`browser: profile escapes base folder: ${runName}`);
+  let existing = null;
+  try { existing = fs.lstatSync(profile); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  if (existing) {
+    if (existing.isSymbolicLink()) throw new LinkError(profile, 'a link');
+    removeDir(profile);
+  }
   ensureDir(profile);
   const flags = [...HEADLESS, ...extra, `--user-data-dir=${profile}`, '--remote-debugging-pipe', 'about:blank'];
   const child = startBrowser(exe, flags, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
