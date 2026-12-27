@@ -79,12 +79,12 @@ function checkTarget(abs) {
   if (!st.isFile()) throw new Error(`not a file: ${abs}`);
 }
 const tmpName = (abs) => path.join(path.dirname(abs), `.${path.basename(abs)}.${process.pid}.${Math.random().toString(36).slice(2, 10)}.tmp`);
-function renameOver(from, to) {
+function renameOver(from, to, { removeOnFail = false } = {}) {
   for (let i = 0; ; i++) {
     try { fs.renameSync(from, to); return; } catch (e) {
       // Windows: a reader holding the file for a moment
       if (i < 20 && /^(EPERM|EBUSY|EACCES)$/.test(e.code || '')) { wait(50); continue; }
-      try { fs.rmSync(from, { force: true }); } catch { /* left */ }
+      if (removeOnFail) { try { fs.rmSync(from, { force: true }); } catch { /* left */ } }
       throw e;
     }
   }
@@ -97,7 +97,7 @@ export function writeFile(file, data, options = {}) {
   checkTarget(abs);
   const tmp = tmpName(abs);
   fs.writeFileSync(tmp, data, { flag: 'wx', ...(options.encoding ? { encoding: options.encoding } : {}), ...(options.mode ? { mode: options.mode } : {}) });
-  renameOver(tmp, abs);
+  renameOver(tmp, abs, { removeOnFail: true });
   return abs;
 }
 export const writeJson = (file, value, indent = 1, options = {}) => writeFile(file, JSON.stringify(value, null, indent) + '\n', options);
