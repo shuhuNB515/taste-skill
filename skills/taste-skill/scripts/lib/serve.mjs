@@ -124,7 +124,7 @@ function openChecked(file) {
 // Chrome uses one inclusive byte range to seek media. Ignore unsupported or
 // malformed requests and send the full file. Distinguish an unreachable range.
 function mediaRange(header, size) {
-  const match = /^bytes=(\d*)-(\d*)$/i.exec(header);
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(String(header).trim());
   if (!match || (!match[1] && !match[2])) return;
   const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
   const last = match[1] && match[2] ? Number(match[2]) : Infinity;
@@ -143,7 +143,10 @@ export function staticHandler(root, options = {}) {
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.setHeader('allow', 'GET, HEAD'); return end(405, 'method not allowed'); }
     if (!LOCAL_HOST.test(String(req.headers.host || ''))) return end(403, 'forbidden');
     let pathname;
-    try { pathname = new URL(req.url, 'http://127.0.0.1').pathname; } catch { return end(400, 'bad request'); }
+    try {
+      const raw = String(req.url || '');
+      pathname = new URL(raw.startsWith('/') ? `http://127.0.0.1${raw}` : raw, 'http://127.0.0.1').pathname;
+    } catch { return end(400, 'bad request'); }
     const hit = locate(folder, pathname);
     if (!hit.file) return end(hit.status, hit.status === 404 ? 'not found' : hit.status === 403 ? 'forbidden' : 'bad request');
     let o;
@@ -184,7 +187,11 @@ export function staticHandler(root, options = {}) {
 
 // listen on 127.0.0.1 on the first free port from..to (3000 is never taken; from 0: any free port); resolves the port
 export function listenLocal(server, from, to = from) {
-  if (from === 0) return new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', () => resolve(server.address().port)); });
+  if (from === 0) return new Promise((resolve, reject) => {
+    const onOk = () => { server.off('error', reject); resolve(server.address().port); };
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', onOk);
+  });
   return new Promise((resolve, reject) => {
     let p = from;
     const next = () => {
