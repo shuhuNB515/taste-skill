@@ -41,6 +41,8 @@ export function kitSectionForms() {
 // attribute is the pattern's, never a way around the page's alignment.
 const CENTRED_HEAD = /\bcent(?:red|ered|re)-(?:header|heading|headline|title|line|statement|display|giant|word|row)\b/;
 const CENTRED_KIT = new Set(['sec-pinned-giant-word-sequence']);
+const ATTRS = '(?:[^>"\']|"[^"]*"|\'[^\']*\')*';
+const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // A finished kit section says it itself: its file's <section data-pattern="<id>"> carries data-align="centre" (the section
 // builders name their sections by what they show, not by where the heading sits). Read once from the kit's files; a kit
 // without its files adds nothing and the name decides.
@@ -52,7 +54,7 @@ function kitCentred() {
     if (!e || typeof e.id !== 'string' || !e.id.startsWith('sec-')) continue;
     try {
       const html = strip(fs.readFileSync(path.join(SKILL_DIR, e.file || ('assets/sections/' + e.id + '.html')), 'utf8'));
-      const open = html.match(new RegExp('<section\\b[^>]*\\sdata-pattern="' + e.id + '"[^>]*>', 'i'));
+      const open = html.match(new RegExp('<section\\b' + ATTRS + '?\\sdata-pattern="' + esc(e.id) + '"' + ATTRS + '>', 'i'));
       if (open && /\sdata-align\s*=\s*["']?cent(?:re|er)\b/i.test(open[0])) centredFiles.add(e.id);
     } catch { /* no file: the name decides */ }
   }
@@ -73,7 +75,7 @@ function partCentred() {
       if (e.starter || e.kit) continue;
       try {
         const html = strip(fs.readFileSync(path.join(SKILL_DIR, e.file), 'utf8'));
-        const open = html.match(new RegExp('<[a-z][\\w-]*\\b[^>]*\\sdata-part="' + e.id + '"[^>]*>', 'i'));
+        const open = html.match(new RegExp('<[a-z][\\w-]*\\b' + ATTRS + '?\\sdata-part="' + esc(e.id) + '"' + ATTRS + '>', 'i'));
         if (open && /\sdata-align\s*=\s*["']?cent(?:re|er)\b/i.test(open[0])) centredParts.add(e.id);
       } catch { /* no file */ }
     }
@@ -93,16 +95,16 @@ function aligned(html) {
 // each element that carries data-pattern, with its inner markup (the same tag counted to its own close)
 function patterned(html) {
   const out = new Map();
-  const open = /<([a-z][\w-]*)\b[^>]*?\sdata-pattern\s*=\s*["']?([a-z0-9:_-]+)["']?[^>]*>/gi;
+  const open = new RegExp('<([a-z][\\w-]*)\\b' + ATTRS + '?\\sdata-pattern\\s*=\\s*["\']?([a-z0-9:_-]+)["\']?' + ATTRS + '>', 'gi');
   let m;
   while ((m = open.exec(html))) {
     const tag = m[1].toLowerCase(), start = m.index + m[0].length;
-    const re = new RegExp(`<(/?)${tag}\\b[^>]*>`, 'gi');
+    const re = new RegExp(`<(/?)${tag}\\b${ATTRS}>`, 'gi');
     re.lastIndex = start;
     let depth = 1, end = html.length, t;
     while ((t = re.exec(html))) { depth += t[1] ? -1 : 1; if (!depth) { end = t.index; break; } }
     const inner = html.slice(start, end);
-    const words = inner.replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').split(/\s+/).filter(w => /\p{L}|\d/u.test(w)).length;
+    const words = inner.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').split(/\s+/).filter(w => /\p{L}|\d/u.test(w)).length;
     const real = words >= 4 || /<(?:img|picture|video|svg|canvas|iframe)\b/i.test(inner);
     out.set(m[2], (out.get(m[2]) || false) || real);
   }
