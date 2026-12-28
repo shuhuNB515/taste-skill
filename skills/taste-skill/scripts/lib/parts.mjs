@@ -59,19 +59,24 @@ export function placeCount(words, has = []) {
   const given = [...has].map(a => /^locations:(\d+)$/.exec(String(a))).find(Boolean);
   if (given) return Number(given[1]);
   const w = String(words || '');
-  const m = new RegExp(/\b(two|both|three|four|five|six|seven|eight|nine|ten|twelve|several|many|[2-9]|1\d)\s+(?:[\w-]+\s+){0,2}/.source + PLACES + /\b/.source, 'i').exec(w);
+  const m = new RegExp(/\b(two|both|three|four|five|six|seven|eight|nine|ten|twelve|several|many|[2-9]|[1-9]\d+)\s+(?:[\w-]+\s+){0,2}/.source + PLACES + /\b/.source, 'i').exec(w);
   if (m) return PLACE_NUMBERS[m[1].toLowerCase()] || Number(m[1]) || 2;
   if (new RegExp(/\b(?:sister|partner)\s+/.source + PLACES + /\b|\b(?:a|our|their)\s+(?:small\s+|family\s+)?(?:group|chain|collection|family)\s+of\s+(?:[\w-]+\s+)?/.source + PLACES + /\b/.source, 'i').test(w)) return 3;
-  const towns = new RegExp(PLACES + /\s+in\s+(\p{Lu}\p{L}+(?:\s*,\s*\p{Lu}\p{L}+)*)\s+and\s+\p{Lu}/.source, 'iu').exec(w);
-  if (towns) return towns[1].split(',').length + 1;
+  for (const towns of w.matchAll(new RegExp(PLACES + /\s+in\s+(\p{L}{2,}(?:\s*,\s*\p{L}{2,})*)\s+and\s+(\p{L}+)/.source, 'giu'))) {
+    const listed = [...towns[1].split(',').map(s => s.trim()), towns[2].trim()];
+    if (listed.every(t => /^\p{Lu}/u.test(t))) return listed.length;
+  }
   return new RegExp(/\b(?:our|its|their)\s+(?:\w+\s+)?/.source + PLACES + /\b/.source, 'i').test(w) ? 2 : 1;
 }
 // the places a part or a kit section shows side by side: needs.locations, else the first count in needs.places ("5 to 8
 // houses", "3, each a name, where it is and the hours"); one when it names none
 export function placesShown(needs = {}) {
+  if (!needs || typeof needs !== 'object') return 1;
   if (Number(needs.locations) > 0) return Number(needs.locations);
   const m = /\b(\d+|one|two|three|four|five|six)\b/i.exec(String(needs.places || ''));
-  return m ? Number(m[1]) || { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 }[m[1].toLowerCase()] : 1;
+  if (!m) return 1;
+  if (/^\d+$/.test(m[1])) return Number(m[1]);
+  return { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 }[m[1].toLowerCase()];
 }
 // a part that shows several places (a row of houses, a run of towns) only for a client with several: as many as it shows,
 // three at most asked for (a group of three fills a row of houses); places: placeCount's (one when not given)
