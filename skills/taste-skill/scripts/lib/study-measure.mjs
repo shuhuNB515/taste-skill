@@ -40,11 +40,19 @@ function bigKits() {
    (fix-42 item 5, r20 Halde: <html data-architecture="pinned-chapter"> held #glazes, and the pinned three piece was
    that same #glazes): experiences in one section are told once, their names joined with " + " (where: the section).
    An architecture named on <html>, <body> or a wrapper lives in its held stage ([data-ar-track]) */
+const ATTRS = '(?:[^>"\']|"[^"]*"|\'[^\']*\')*';
+const OPEN_SECTION_RE = new RegExp(`<section\\b${ATTRS}>`, 'gi');
+const BIG_SCENE_RE = new RegExp(`<[a-z][\\w-]*\\b${ATTRS}\\sdata-big-scene\\s*=\\s*["']([^"']+)["']${ATTRS}>`, 'gi');
+const KIT_SECTION_RE = new RegExp(`<section\\b${ATTRS}\\sdata-pattern\\s*=\\s*["']([^"']+)["']${ATTRS}>`, 'gi');
+const ARCH_RE = new RegExp(`<([a-z][\\w-]*)\\b${ATTRS}\\sdata-architecture\\s*=\\s*["']([^"']+)["']${ATTRS}>`, 'gi');
+const AR_TRACK_RE = new RegExp(`<[a-z][\\w-]*\\b${ATTRS}\\sdata-ar-track\\b`, 'i');
+const THREE_TRACK_RE = new RegExp(`<[a-z][\\w-]*\\b(${ATTRS})\\sdata-three-track\\b${ATTRS}>`, 'gi');
+
 export function scrollExperiences(html, { held = heldArchitectures(), kits = bigKits() } = {}) {
   const src = String(html || '').replace(/<!--[\s\S]*?-->/g, (c) => ' '.repeat(c.length)).replace(/<template\b[\s\S]*?<\/template>/gi, (c) => ' '.repeat(c.length));
   // the section a tag at index i stands in: the last <section> opened before it and not closed between (sections do
   // not nest in the kit's pages), else none; its id for the message
-  const opens = [...src.matchAll(/<section\b[^>]*>/gi)].map((m) => ({ at: m.index, id: (m[0].match(/\sid\s*=\s*["']([^"']+)/i) || [])[1] || '' }));
+  const opens = [...src.matchAll(OPEN_SECTION_RE)].map((m) => ({ at: m.index, id: (m[0].match(/\sid\s*=\s*["']([^"']+)/i) || [])[1] || '' }));
   const sectionAt = (i) => { let o = null; for (const x of opens) { if (x.at > i) break; o = x; } if (!o) return null; return src.slice(o.at, i).search(/<\/section\s*>/i) >= 0 ? null : o; };
   const out = [];
   const add = (kind, id, at) => {
@@ -54,17 +62,17 @@ export function scrollExperiences(html, { held = heldArchitectures(), kits = big
     if (same) { if (!same.parts.some((p) => p.kind === kind && p.id === id)) same.parts.push({ kind, id }); return; }
     out.push({ kind, id, sec, parts: [{ kind, id }] });
   };
-  for (const m of src.matchAll(/<[a-z][\w-]*\b[^>]*\sdata-big-scene\s*=\s*["']([^"']+)["'][^>]*>/gi)) add('scene', m[1], m.index);
-  for (const m of src.matchAll(/<section\b[^>]*\sdata-pattern\s*=\s*["']([^"']+)["'][^>]*>/gi)) if (kits.has(m[1])) add('kit section', m[1], m.index);
-  for (const m of src.matchAll(/<([a-z][\w-]*)\b[^>]*\sdata-architecture\s*=\s*["']([^"']+)["'][^>]*>/gi)) {
+  for (const m of src.matchAll(BIG_SCENE_RE)) add('scene', m[1], m.index);
+  for (const m of src.matchAll(KIT_SECTION_RE)) if (kits.has(m[1])) add('kit section', m[1], m.index);
+  for (const m of src.matchAll(ARCH_RE)) {
     if (!held.has(m[2])) continue;
     // on a section: that section; on the page or a wrapper: its first held stage
-    const track = /^section$/i.test(m[1]) ? null : src.slice(m.index).search(/<[a-z][\w-]*\b[^>]*\sdata-ar-track\b/i);
+    const track = /^section$/i.test(m[1]) ? null : src.slice(m.index).search(AR_TRACK_RE);
     add('architecture', m[2], track == null ? m.index : track >= 0 ? m.index + track : null);
   }
   let i = 0;
   // the piece is named on the track or on the host inside it
-  for (const m of src.matchAll(/<[a-z][\w-]*\b([^>]*)\sdata-three-track\b[^>]*>/gi)) { const id = (src.slice(m.index, m.index + 3000).match(/\sdata-three\s*=\s*["']([^"']+)/) || [])[1]; add('pinned three', id || 'track ' + (++i), m.index); }
+  for (const m of src.matchAll(THREE_TRACK_RE)) { const id = (src.slice(m.index, m.index + 3000).match(/\sdata-three\s*=\s*["']([^"']+)/) || [])[1]; add('pinned three', id || 'track ' + (++i), m.index); }
   return out.map((x) => ({ kind: x.parts.map((p) => p.kind).join(' + '), id: x.parts.map((p) => p.id).join(' + '), section: x.sec ? (x.sec.id ? '#' + x.sec.id : 'section') : '', kinds: x.parts.map((p) => p.kind) }));
 }
 
