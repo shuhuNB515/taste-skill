@@ -27,12 +27,32 @@ export function planBigThree(pageFile, kits = threeKits()) {
   } catch { return null; }
 }
 
+const ATTRS = '(?:[^>"\']|"[^"]*"|\'[^\']*\')*';
+const SCRIPT_TAG_RE = new RegExp(`<script\\b(${ATTRS})>`, 'gi');
+const LINK_TAG_RE = new RegExp(`<link\\b(${ATTRS})>`, 'gi');
+const STATIC_IMPORT_RE = /\bimport\s+(?:[\w*{}\s,]+\s+from\s+)?["'][^"']*three\/vendor\/three/i;
+
+function isEagerThreeHtml(html) {
+  const stripped = String(html || '').replace(/<!--[\s\S]*?-->/g, ' ');
+  if (STATIC_IMPORT_RE.test(stripped)) return true;
+  for (const m of stripped.matchAll(SCRIPT_TAG_RE)) {
+    if (/\bsrc\s*=\s*(?:"[^"]*three\/vendor\/three[^"]*"|'[^']*three\/vendor\/three[^']*'|[^\s>]*three\/vendor\/three)/i.test(m[1])) {
+      return true;
+    }
+  }
+  for (const m of stripped.matchAll(LINK_TAG_RE)) {
+    if (/\bmodulepreload\b/i.test(m[1]) && /three\/vendor\/three/i.test(m[1])) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // the big piece's own files among the page's scripts: js = [{ url, bytes }] (parsed bytes), html = the page's source
 export function bigPieceJs(js, { bigId, html = '' }) {
   if (!bigId) return null;
   const esc = bigId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const own = [/\/three\/vendor\/three[\w.-]*\.js(?:[?#]|$)/i, /\/three\/kit\.js(?:[?#]|$)/i, new RegExp(`/three/${esc}/piece\\.js(?:[?#]|$)`, 'i')];
   const files = js.filter((r) => own.some((re) => re.test(r.url)));
-  const eager = /<script\b[^>]*\bsrc=["'][^"']*three\/vendor\/three|<link\b[^>]*modulepreload[^>]*three\/vendor\/three|<link\b[^>]*three\/vendor\/three[^>]*modulepreload|\bimport\s+(?:[\w*{}\s,]+\s+from\s+)?["'][^"']*three\/vendor\/three/i.test(html);
-  return { bigId, files, bytes: files.reduce((a, r) => a + (r.bytes || 0), 0), lazy: !eager };
+  return { bigId, files, bytes: files.reduce((a, r) => a + (r.bytes || 0), 0), lazy: !isEagerThreeHtml(html) };
 }
