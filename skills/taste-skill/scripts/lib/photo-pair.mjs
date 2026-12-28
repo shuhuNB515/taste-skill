@@ -44,6 +44,10 @@ export function pairsOf(frames) {
 // credits (assets/img/credits.json beside the page) name different subjects
 import fs from 'node:fs';
 import path from 'node:path';
+const ATTRS = '(?:[^>"\']|"[^"]*"|\'[^\']*\')*';
+const SECTION_RE = new RegExp(`(<section\\b${ATTRS}\\bdata-mv\\s*=\\s*["']before-after["']${ATTRS}>)([\\s\\S]*?)<\\/section>`, 'gi');
+const IMG_RE = new RegExp(`<img\\b${ATTRS}>`, 'gi');
+
 export function pairChecks(page, html) {
   const out = [];
   if (!page || !html) return out;
@@ -51,13 +55,13 @@ export function pairChecks(page, html) {
   const list = Array.isArray(cred) ? cred : Array.isArray(cred?.photos) ? cred.photos : Array.isArray(cred?.credits) ? cred.credits : [];
   const byId = new Map(list.filter((c) => c && typeof c.id === 'string').map((c) => [c.id, c]));
   const idOf = (tag) => (/\bsrc\s*=\s*["'][^"']*photo-([a-z]?\d+)(?![0-9A-Za-z])/i.exec(tag) || [])[1];
-  for (const m of html.matchAll(/<section\b[^>]*\bdata-mv\s*=\s*["']before-after["'][^>]*>([\s\S]*?)<\/section>/gi)) {
-    if (/\bdata-mv-form\s*=\s*["']type["']/i.test(m[0].slice(0, m[0].indexOf('>') + 1))) continue;
-    const img = (cls) => [...m[1].matchAll(/<img\b[^>]*>/gi)].map((x) => x[0]).find((tag) => new RegExp('\\bclass\\s*=\\s*["\'][^"\']*\\b' + cls + '\\b', 'i').test(tag)) || '';
+  for (const m of html.matchAll(SECTION_RE)) {
+    if (/\bdata-mv-form\s*=\s*["']type["']/i.test(m[1])) continue;
+    const img = (cls) => [...m[2].matchAll(IMG_RE)].map((x) => x[0]).find((tag) => new RegExp('\\bclass\\s*=\\s*["\'][^"\']*\\b' + cls + '\\b', 'i').test(tag)) || '';
     const a = byId.get(idOf(img('mv-ba__old'))), b = byId.get(idOf(img('mv-ba__new')));
     if (!a || !b) continue;
     if (sameSubject(a.alt || a.title, b.alt || b.title) !== false) continue;
-    const id = (/\bid\s*=\s*["']([^"']+)/.exec(m[0]) || [])[1] || 'before-after';
+    const id = (/\bid\s*=\s*["']([^"']+)/.exec(m[1]) || [])[1] || 'before-after';
     out.push({ check: 'pair-subject', where: '#' + id + ' before-after',
       msg: `the wipe runs between "${String(a.alt || a.id).slice(0, 50)}" and "${String(b.alt || b.id).slice(0, 50)}", two different subjects in credits.json, so it reads as two buildings: a before-after shows one subject in both frames`,
       fix: 'take two frames of the one building (the client\'s, or a pair photos.mjs pair "<the building and its town>" finds), or set the move in its type form: data-mv-form="type", one photograph of it now and "Then: ..." "Now: ..." as two lines beside it (assets/moves/demo/before-after-type.html)' });
